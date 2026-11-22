@@ -36,6 +36,7 @@ ${RESET}
     pa, push-automatic          Push to the current branch automatically
     r, rework                   Stash and clean the extra files
     re                          Alias for reset
+    rv, review                  Review the current branch against main/master or a given branch
     rl                          List versions
     s                           Alias for status
     sc, sync                    Sync all remote repositories
@@ -78,6 +79,8 @@ g() {
     git-sync $2
   elif [ "$1" = "t" ] || [ "$1" = "tag" ]; then
     git-tag $2
+  elif [ "$1" = "rv" ] || [ "$1" = "review" ]; then
+    git-review $2
   else
     git $@
   fi
@@ -291,6 +294,37 @@ git-tag() {
     git tag $1 -a
     git push origin $1
   fi
+}
+
+# Review
+git-review() {
+  local base="$1"
+
+  if [ -z "$base" ]; then
+    local candidate
+    for candidate in main master; do
+      if git rev-parse --verify -q "$candidate" >/dev/null || git rev-parse --verify -q "origin/$candidate" >/dev/null; then
+        base="$candidate"
+        break
+      fi
+    done
+  fi
+
+  if [ -z "$base" ]; then
+    echo "Could not find a main or master branch. Please specify a branch."
+    return 1
+  fi
+
+  if ! git rev-parse --verify -q "$base" >/dev/null; then
+    if git rev-parse --verify -q "origin/$base" >/dev/null; then
+      base="origin/$base"
+    else
+      echo "Branch '$base' does not exist."
+      return 1
+    fi
+  fi
+
+  git diff "$base...HEAD" | delta --side-by-side --line-numbers --navigate
 }
 
 # Interactive Add

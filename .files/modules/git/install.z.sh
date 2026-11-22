@@ -58,3 +58,15 @@ if ! command -v jq >/dev/null 2>&1; then
     sudo apt-get install -y jq
   fi
 fi
+
+# Install delta
+if ! command -v delta >/dev/null 2>&1; then
+  if [[ "$OS_TYPE" == "mac" ]]; then
+    brew install git-delta
+  elif [[ "$OS_TYPE" == "stm" ]]; then
+    nix-env -iA nixpkgs.delta
+  elif [[ "$OS_TYPE" == "win" ]]; then
+    sudo apt-get update
+    sudo apt-get install -y git-delta
+  fi
+fi
