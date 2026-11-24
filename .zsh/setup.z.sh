@@ -6,7 +6,7 @@ setup() {
   local module_dir="$1"
   local state_file="$INSTALL_STATE/${${module_dir#$HOME/.files/}//\//.}"
 
-  if [[ ! -f "$state_file" ]]; then
+  if [[ ! -f "$state_file" || "$module_dir/install.z.sh" -nt "$state_file" ]]; then
     if [[ -f "$module_dir/install.z.sh" ]]; then
       if source "$module_dir/install.z.sh"; then
         touch "$state_file"
