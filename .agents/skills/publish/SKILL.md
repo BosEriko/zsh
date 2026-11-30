@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Portfolio
 
-Prepares the current repository for boseriko.com by writing four files at the repository root and committing them.
+Prepares the current repository for boseriko.com by writing up to four files at the repository root and committing them.
 
 | File | Purpose |
 |---|---|
@@ -20,25 +20,26 @@ Prepares the current repository for boseriko.com by writing four files at the re
 ## Workflow
 
 1. Confirm the current directory is the root of a Git repository. Stop if it is not.
-2. Check for `gh`:
+2. Ask the user with a multi-select which files to work on, with one option per file: **Regenerate `<file>`** when it already exists at the repository root, otherwise **Create `<file>`**. List them in this order: `PORTFOLIO.md`, `COVER.png`, `ABOUT.md`, `TOPICS.json`. Wait for the answer before continuing, and stop if nothing is selected. Only the selected files are written in the steps below.
+3. Check for `gh`:
    ```sh
    command -v gh
    ```
    If it is missing, ask the user whether the skill may install it with `brew install gh`. Stop if they decline.
-3. Read the repository metadata:
+4. Read the repository metadata:
    ```sh
    gh repo view --json nameWithOwner,description,homepageUrl,defaultBranchRef,repositoryTopics
    ```
-4. Check `repositoryTopics` for an existing `product` or `project` topic.
+5. Only when `TOPICS.json` is selected, check `repositoryTopics` for an existing `product` or `project` topic.
    - If one exists, ask the user whether to **keep existing** (name the one that is set), or switch to **product** (something they work on constantly) / **project** (something they work on every now and then). List "keep existing" first.
    - If neither exists, ask the user whether the repository is a **product** or a **project**.
    Wait for the answer before continuing, and never decide it yourself.
-5. Study the repository: README, package or dependency manifests (`package.json`, `Gemfile`, `mix.exs`, `composer.json`, …), configuration files, folder structure, and the source code. Base every statement on what the repository actually contains.
-6. Write `PORTFOLIO.md`, `ABOUT.md`, `TOPICS.json`, and `COVER.png` as described below. Replace any existing versions so they stay up to date.
-7. Commit the files as described below.
-8. Report what was written, the chosen topics, and whether `COVER.png` is a screenshot or a branded card.
-9. Ask the user with a selection, the same way as the product/project question, whether to apply `ABOUT.md` and `TOPICS.json` to GitHub with `git-about`. Offer **run `git-about` now** (listed first) and **I'll run it myself later**. Run it only if they choose to run it now.
-10. Ask the user with a selection, the same way, whether to push the commit with `git-push-automatic`. Offer **run `git-push-automatic` now** (listed first) and **I'll push it myself later**. Run it only if they choose to run it now.
+6. Study the repository: README, package or dependency manifests (`package.json`, `Gemfile`, `mix.exs`, `composer.json`, …), configuration files, folder structure, and the source code. Base every statement on what the repository actually contains.
+7. Write the selected files as described below, replacing any existing versions. Leave the files that were not selected untouched. When a selected file needs a value from one that was not selected (`COVER.png` uses the website and first sentence of `ABOUT.md` and the topics in `TOPICS.json`), read it from the existing file; if that file does not exist, work the value out with the same rules without writing the file.
+8. Commit the files as described below.
+9. Report what was written, the chosen topics when `TOPICS.json` was written, and whether `COVER.png` is a screenshot, an existing image, or a branded card when it was written.
+10. Only when `ABOUT.md` or `TOPICS.json` was written and both files exist, ask the user with a selection, the same way as the product/project question, whether to apply them to GitHub with `git-about`. Offer **run `git-about` now** (listed first) and **I'll run it myself later**. Run it only if they choose to run it now.
+11. Ask the user with a selection, the same way, whether to push the commit with `git-push-automatic`. Offer **run `git-push-automatic` now** (listed first) and **I'll push it myself later**. Run it only if they choose to run it now.
 
 ## PORTFOLIO.md
 
@@ -171,9 +172,9 @@ Look at the card after generating it and check that the text is not cut off.
 
 ## Commit
 
-- Stage only the portfolio files that were written:
+- Stage only the portfolio files that were written, for example when only `PORTFOLIO.md` and `COVER.png` were selected:
   ```sh
-  git add PORTFOLIO.md ABOUT.md TOPICS.json COVER.png
+  git add PORTFOLIO.md COVER.png
   ```
 - Commit with a Gitmoji message that ends with today's date:
   ```sh
