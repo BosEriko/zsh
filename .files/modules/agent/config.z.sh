@@ -1,5 +1,7 @@
 # ========================================================================== [Configuration] ===== #
 
+source "$HOME/.files/modules/agent/links.z.sh"
+
 agent-projects() {
   python3 "$HOME/.files/modules/agent/projects.py" "$@"
 }

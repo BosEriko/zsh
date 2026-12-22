@@ -2,8 +2,6 @@
 *
 
 # But not these files...
-!.agents/
-!.agents/**
 !.bashrc
 !.files/
 !.files/**
@@ -20,7 +18,3 @@
 !README.md
 !example.env.z.sh
 !install.sh
-
-# Except these
-.agents/skills/synced/
-.agents/skills/.system/

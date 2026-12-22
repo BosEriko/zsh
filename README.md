@@ -18,3 +18,9 @@ After setting up the variables you can now restart your terminal to start instal
 ```sh
 source ~/.zshrc
 ```
+
+## Agent setup
+
+Startup loads the directory, Git, Notes and agent modules first, in the order set by `MODULE_PRIORITY` in `~/.zsh/source.z.sh`. The Notes checkout requires access to `BosEriko/obsidian`. For an existing machine, sync Notes before updating zsh. If setup reports missing configuration, check the vault and open a new terminal to retry.
+
+Edit global instructions in `~/Documents/Notes/Agent/AGENTS.md` and custom skills in `~/Documents/Notes/Agent/Skills/<name>/SKILL.md`. Review and sync these changes manually. Terminal startup refreshes the links under `~/.agents/` for Codex, Claude and OpenCode. It preserves conflicting local files and provider-managed skills. Restart agent sessions to pick up changes. Project-specific configuration remains in `~/.config/agents`.
