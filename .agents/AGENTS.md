@@ -1,1 +1,0 @@
-/Users/boseriko/Documents/Notes/Agent/AGENTS.md
