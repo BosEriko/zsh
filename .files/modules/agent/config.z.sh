@@ -1,5 +1,9 @@
 # ========================================================================== [Configuration] ===== #
 
+agent-projects() {
+  python3 "$HOME/.files/modules/agent/projects.py" "$@"
+}
+
 agent-cd() {
   mkdir -p "$HOME/.config/agents" && cd "$HOME/.config/agents"
 }
@@ -489,6 +493,7 @@ bos-append agent connect "Connect an MCP server" "agent-connect"
 bos-append agent create "Create agent config" "agent-create"
 bos-append agent diff "Show agent config changes" "agent-diff"
 bos-append agent pull "Pull and sync agent changes" "agent-pull"
+bos-append agent projects "List remembered projects" "agent-projects"
 bos-append agent push "Push agent changes" "agent-push"
 bos-append agent sessions "List all sessions" "agent-sessions"
 bos-append agent sync "Sync agent configuration" "agent-sync"
