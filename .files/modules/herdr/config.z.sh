@@ -137,4 +137,4 @@ herdr-start() {
   fi
 }
 
-bos-append herdr start "Start Herdr" "herdr-start"
+bos-append workspace start "Start Herdr" "herdr-start"
