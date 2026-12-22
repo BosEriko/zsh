@@ -1,11 +1,13 @@
 # =========================================================================== [Installation] ===== #
 
+[[ -n "$NOTES_DIR" ]] || source "$HOME/.zsh/paths.z.sh" || return 1
+
 # Clone repository
-if [[ ! -e ~/Documents/Notes/.git ]]; then
-  mkdir -p ~/Documents || return 1
-  git clone https://github.com/BosEriko/obsidian.git ~/Documents/Notes || return 1
+if [[ ! -e "$NOTES_DIR/.git" ]]; then
+  mkdir -p "${NOTES_DIR:h}" || return 1
+  git clone https://github.com/BosEriko/obsidian.git "$NOTES_DIR" || return 1
   (
-    cd ~/Documents/Notes || exit 1
+    cd "$NOTES_DIR" || exit 1
     git remote rm origin || exit 1
     git remote add origin git@github.com:BosEriko/obsidian.git || exit 1
     git remote add github git@github.com:BosEriko/obsidian.git || exit 1

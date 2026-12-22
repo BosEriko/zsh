@@ -1,0 +1,6 @@
+NOTES_DIR="$HOME/Documents/Notes"
+AGENT_DIR="$NOTES_DIR/Agent"
+AGENT_SKILLS_DIR="$AGENT_DIR/Skills"
+export AGENT_PROJECTS_DIR="$AGENT_DIR/Projects"
+AGENT_LINKS_DIR="$HOME/.agents"
+AGENT_CONFIG_DIR="$HOME/.config/agents"

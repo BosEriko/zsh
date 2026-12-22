@@ -1,4 +1,5 @@
 import argparse
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -6,7 +7,7 @@ from urllib.parse import urlsplit
 
 
 home = Path.home().resolve()
-projects = home / "Documents/Notes/Agent/Projects"
+projects = Path(os.environ.get("AGENT_PROJECTS_DIR") or home / "Documents/Notes/Agent/Projects")
 
 
 def git(directory, option):

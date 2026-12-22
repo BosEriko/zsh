@@ -1,6 +1,6 @@
 # ========================================================================== [Configuration] ===== #
 
-NOTES_DIR="$HOME/Documents/Notes"
+[[ -n "$NOTES_DIR" ]] || source "$HOME/.zsh/paths.z.sh" || return 1
 HISTFILE="$NOTES_DIR/.zsh_history"
 
 function notes() {

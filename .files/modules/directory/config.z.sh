@@ -1,5 +1,7 @@
 # ========================================================================== [Configuration] ===== #
 
+[[ -n "$AGENT_CONFIG_DIR" ]] || source "$HOME/.zsh/paths.z.sh" || return 1
+
 jf() {
   case "$1" in
   "personal")
@@ -9,7 +11,7 @@ jf() {
     check-and-cd ~/Documents/Codes/Work
     ;;
   "notes")
-    check-and-cd ~/Documents/Notes
+    check-and-cd "$NOTES_DIR"
     ;;
   *)
     echo "Jump Folder: personal, work or notes"
@@ -42,7 +44,7 @@ jc() {
       check-and-cd ~/Documents/Codes/Configuration/yabai
       ;;
     "agent")
-      check-and-cd ~/.config/agents
+      check-and-cd "$AGENT_CONFIG_DIR"
       ;;
     *)
       echo "Jump Configuration: yabai or agent"

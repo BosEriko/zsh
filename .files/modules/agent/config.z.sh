@@ -7,19 +7,17 @@ agent-projects() {
 }
 
 agent-cd() {
-  mkdir -p "$HOME/.config/agents" && cd "$HOME/.config/agents"
+  mkdir -p "$AGENT_CONFIG_DIR" && cd "$AGENT_CONFIG_DIR"
 }
 
 agent-diff() {
-  git -C "$HOME/.config/agents" diff "$@"
+  git -C "$AGENT_CONFIG_DIR" diff "$@"
 }
 
 agent-sync() {
-  agents_repo="$HOME/.config/agents"
-
-  find "$agents_repo" -type f -name AGENTS.md -not -path "$agents_repo/.git/*" -print0 |
+  find "$AGENT_CONFIG_DIR" -type f -name AGENTS.md -not -path "$AGENT_CONFIG_DIR/.git/*" -print0 |
     while IFS= read -r -d '' agents_source; do
-      relative_path=${agents_source#"$agents_repo"/}
+      relative_path=${agents_source#"$AGENT_CONFIG_DIR"/}
       relative_repo_path=${relative_path%/AGENTS.md}
 
       repo_root="$HOME/$relative_repo_path"
@@ -27,7 +25,7 @@ agent-sync() {
       agents_target="$repo_root/AGENTS.md"
       claude_target="$repo_root/CLAUDE.md"
 
-      skills_source="$agents_repo/$relative_repo_path/.agents/skills"
+      skills_source="$AGENT_CONFIG_DIR/$relative_repo_path/.agents/skills"
       skills_target="$repo_root/.agents/skills"
       claude_skills_target="$repo_root/.claude/skills"
 
@@ -158,8 +156,7 @@ agent-create() {
     ;;
   esac
 
-  agents_repo="$HOME/.config/agents"
-  agents_dir="$agents_repo/$relative_path"
+  agents_dir="$AGENT_CONFIG_DIR/$relative_path"
 
   agents_file="$agents_dir/AGENTS.md"
   skills_dir="$agents_dir/.agents/skills"
@@ -217,36 +214,32 @@ EOF
 
   # ------------------------------------------------------------------------- Git
 
-  git -C "$agents_repo" add "$agents_dir"
+  git -C "$AGENT_CONFIG_DIR" add "$agents_dir"
 
-  if git -C "$agents_repo" diff --cached --quiet; then
+  if git -C "$AGENT_CONFIG_DIR" diff --cached --quiet; then
     echo "No agent configuration changes to commit."
   else
-    git -C "$agents_repo" commit -m "✨ Add agent config for $relative_path"
-    git -C "$agents_repo" push -u origin main
+    git -C "$AGENT_CONFIG_DIR" commit -m "✨ Add agent config for $relative_path"
+    git -C "$AGENT_CONFIG_DIR" push -u origin main
   fi
 
   agent-sync
 }
 
 agent-push() {
-  agents_repo="$HOME/.config/agents"
+  git -C "$AGENT_CONFIG_DIR" add -A
 
-  git -C "$agents_repo" add -A
-
-  if git -C "$agents_repo" diff --cached --quiet; then
+  if git -C "$AGENT_CONFIG_DIR" diff --cached --quiet; then
     echo "No agent changes to push."
     return 0
   fi
 
-  git -C "$agents_repo" commit -m "${1:-🔧 Update agent configuration}"
-  git -C "$agents_repo" push -u origin main
+  git -C "$AGENT_CONFIG_DIR" commit -m "${1:-🔧 Update agent configuration}"
+  git -C "$AGENT_CONFIG_DIR" push -u origin main
 }
 
 agent-pull() {
-  agents_repo="$HOME/.config/agents"
-
-  git -C "$agents_repo" pull --ff-only || return 1
+  git -C "$AGENT_CONFIG_DIR" pull --ff-only || return 1
   agent-sync
 }
 

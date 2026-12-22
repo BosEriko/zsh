@@ -3,11 +3,11 @@
 source "$HOME/.files/modules/agent/links.z.sh" || return 1
 
 # Clone repository
-if [ ! -d ~/.config/agents ]; then
-  mkdir -p ~/.config || return 1
-  git clone https://github.com/BosEriko/AGENTS.md.git ~/.config/agents || return 1
+if [ ! -d "$AGENT_CONFIG_DIR" ]; then
+  mkdir -p "${AGENT_CONFIG_DIR:h}" || return 1
+  git clone https://github.com/BosEriko/AGENTS.md.git "$AGENT_CONFIG_DIR" || return 1
   (
-    cd ~/.config/agents || exit 1
+    cd "$AGENT_CONFIG_DIR" || exit 1
     git remote rm origin || exit 1
     git remote add origin git@github.com:BosEriko/AGENTS.md.git || exit 1
     git remote add github git@github.com:BosEriko/AGENTS.md.git || exit 1
