@@ -1,9 +1,10 @@
+import { skillPrompt } from "./skills.mjs"
 import { replyMessages } from "./text.mjs"
 
 const quiet = { parse: [] }
 const CHOOSE = "Choose an agent and a project first."
 
-export function createBot({ config, store, agents, session, presence, projects, approvals, mcp, takeScreenshot, mask, log }) {
+export function createBot({ config, store, agents, session, presence, projects, skills = [], approvals, mcp, takeScreenshot, mask, log }) {
   let running = null
   let queue = Promise.resolve()
   let stopping = false
@@ -52,6 +53,19 @@ export function createBot({ config, store, agents, session, presence, projects, 
     }
   }
 
+  function enqueue(dm, conversation, prompt) {
+    queue = queue.then(() => work(dm, conversation, prompt)).catch(() => log("task error"))
+    return queue
+  }
+
+  async function useSkill(interaction, skill) {
+    const { conversation, dm } = session
+    if (!conversation) return interaction.reply({ content: CHOOSE })
+    const input = interaction.options.getString("input")?.trim() ?? ""
+    await interaction.reply({ content: `${running ? "⏳ " : ""}**/${skill.name}** ${mask(input).slice(0, 1500)}`, allowedMentions: quiet })
+    return enqueue(dm, conversation, skillPrompt(conversation.agent, skill, input))
+  }
+
   const commands = {
     async new(interaction) {
       const label = session.fresh()
@@ -94,8 +108,7 @@ export function createBot({ config, store, agents, session, presence, projects, 
       const { conversation } = session
       if (!conversation) return send(message.channel, { content: CHOOSE })
       if (running) await message.react("⏳").catch(() => {})
-      queue = queue.then(() => work(message.channel, conversation, prompt)).catch(() => log("task error"))
-      return queue
+      return enqueue(message.channel, conversation, prompt)
     },
     async onInteraction(interaction) {
       if (stopping || interaction.guildId || interaction.user.id !== config.userId) return
@@ -108,7 +121,10 @@ export function createBot({ config, store, agents, session, presence, projects, 
         if (!settled) await interaction.message.edit({ components: [] }).catch(() => {})
         return
       }
-      if (interaction.isChatInputCommand() && Object.hasOwn(commands, interaction.commandName)) return commands[interaction.commandName](interaction)
+      if (!interaction.isChatInputCommand()) return
+      if (Object.hasOwn(commands, interaction.commandName)) return commands[interaction.commandName](interaction)
+      const skill = skills.find(({ name }) => name === interaction.commandName)
+      if (skill) return useSkill(interaction, skill)
     },
     status: () => ({ running: running ? 1 : 0 }),
     async stop() {

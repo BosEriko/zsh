@@ -16,6 +16,7 @@ import { createPresence } from "./presence.mjs"
 import { listProjects } from "./projects.mjs"
 import { takeScreenshot } from "./screenshot.mjs"
 import { createSession } from "./session.mjs"
+import { listSkills, skillCommands } from "./skills.mjs"
 import { createStore } from "./store.mjs"
 import { createMask } from "./text.mjs"
 
@@ -47,6 +48,15 @@ if (alreadyRunning) {
 rmSync(socketPath, { force: true })
 for (const name of readdirSync(stateDir)) if (/^mcp-.*\.json$|\.jpg$/.test(name)) rmSync(join(stateDir, name))
 
+const builtIn = [
+  { name: "new", description: "Start a fresh conversation with the same agent and project" },
+  { name: "change", description: "Choose another agent and project" },
+  { name: "screenshot", description: "Show the Mac's screen", options: [{ type: 4, name: "display", description: "Display number, starting at 1", min_value: 1, max_value: 8 }] },
+  { name: "stop", description: "Stop the running task" },
+  { name: "status", description: "Show what is running" },
+]
+const skills = listSkills(builtIn.map(({ name }) => name))
+const commands = [...builtIn, ...skillCommands(skills)].map((command) => ({ ...command, contexts: [1] }))
 const agents = { claude, codex, opencode }
 const mask = createMask([config.token])
 const approvals = createApprovals({ mask })
@@ -56,7 +66,7 @@ const host = hostName()
 const store = createStore(stateDir)
 const presence = createPresence({ id, host, onTaken: () => shutdown(EXIT.taken) })
 const session = createSession({ id, host, agents, projects: listProjects, store })
-const bot = createBot({ config, store, agents, session, presence, projects: listProjects, approvals, mcp, takeScreenshot, mask, log })
+const bot = createBot({ config, store, agents, session, presence, projects: listProjects, skills, approvals, mcp, takeScreenshot, mask, log })
 const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.DirectMessages],
   partials: [Partials.Channel],
@@ -96,13 +106,6 @@ process.stdin.on("end", () => shutdown()).on("error", () => shutdown()).resume()
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => shutdown())
 process.on("unhandledRejection", () => log("unhandled rejection"))
 
-const commands = [
-  { name: "new", description: "Start a fresh conversation with the same agent and project" },
-  { name: "change", description: "Choose another agent and project" },
-  { name: "screenshot", description: "Show the Mac's screen", options: [{ type: 4, name: "display", description: "Display number, starting at 1", min_value: 1, max_value: 8 }] },
-  { name: "stop", description: "Stop the running task" },
-  { name: "status", description: "Show what is running" },
-].map((command) => ({ ...command, contexts: [1] }))
 
 const AWAY = 60 * 1000
 let lastReady = Date.now()

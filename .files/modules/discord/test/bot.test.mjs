@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { mkdtempSync } from "node:fs"
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
@@ -7,6 +7,7 @@ import { createApprovals } from "../src/approvals.mjs"
 import { createBot } from "../src/bot.mjs"
 import { createPresence } from "../src/presence.mjs"
 import { createSession } from "../src/session.mjs"
+import { listSkills, skillCommands } from "../src/skills.mjs"
 import { createStore } from "../src/store.mjs"
 import { createMask } from "../src/text.mjs"
 import { buttons, client, createChannel, ids, until } from "./fakes.mjs"
@@ -15,7 +16,7 @@ const config = { userId: "me", channelId: "channel", token: "secret-token" }
 const echo = async ({ prompt }) => ({ text: `echo ${prompt}`, session: "s1" })
 const both = [{ name: "A/life", path: "/a/life", memory: null }, { name: "B/life", path: "/b/life", memory: null }]
 
-async function setup({ run = echo, expiry, chosen = true, directory = mkdtempSync(join(tmpdir(), "discord-test-")), projects = () => both } = {}) {
+async function setup({ run = echo, expiry, agentName = "claude", chosen = true, directory = mkdtempSync(join(tmpdir(), "discord-test-")), projects = () => both } = {}) {
   const store = createStore(directory)
   const mask = createMask([config.token])
   const approvals = createApprovals({ mask, expiry })
@@ -28,6 +29,7 @@ async function setup({ run = echo, expiry, chosen = true, directory = mkdtempSyn
   const dm = createChannel("dm")
   const bot = createBot({
     config, store, mask, approvals, agents, session, projects,
+    skills: [{ name: "commit", path: "/skills/commit/SKILL.md", description: "Commit" }],
     presence: { notice: (message) => notices.push(message) },
     mcp: { open: async () => ({ path: "/mcp.json", close: async () => {} }) },
     takeScreenshot: async (display) => Buffer.from(`display ${display}`),
@@ -56,7 +58,7 @@ async function setup({ run = echo, expiry, chosen = true, directory = mkdtempSyn
   }
   const post = (content, extra) => bot.onMessage({ client, content, author: { id: "me", bot: false }, guildId: null, channelId: "dm", channel: dm, webhookId: null, system: false, react: async () => {}, ...extra })
   if (chosen) {
-    await click("agent:abc:claude")
+    await click(`agent:abc:${agentName}`)
     await pick("A/life")
   }
   return { bot, session, store, calls, logs, notices, approvals, directory, dm, click, pick, command, post }
@@ -269,4 +271,37 @@ test("passes only its own channel messages to the takeover check", async () => {
   await post("", { author: client.user, guildId: "server", channelId: "channel" })
   await post("", { author: client.user })
   assert.equal(notices.length, 1)
+})
+
+test("a skill command reaches the agent in the current conversation", async () => {
+  const options = { getString: () => "only the docs" }
+  const { command, calls, post } = await setup()
+  await post("one")
+  await command("commit", { options })
+  assert.equal(calls[1].prompt, "/commit only the docs")
+  assert.equal(calls[1].session, "s1")
+  assert.equal((await command("unknown", { options })).length, 0)
+  const codex = await setup({ agentName: "codex" })
+  await codex.command("commit", { options: { getString: () => null } })
+  assert.match(codex.calls[0].prompt, /Read \/skills\/commit\/SKILL.md and follow it/)
+  const early = await setup({ chosen: false })
+  assert.match((await early.command("commit", { options }))[0].content, /Choose an agent/)
+  assert.equal(early.calls.length, 0)
+})
+
+test("lists valid skills without the built-in names", () => {
+  const directory = mkdtempSync(join(tmpdir(), "discord-skills-"))
+  const add = (name, text) => {
+    mkdirSync(join(directory, name))
+    if (text) writeFileSync(join(directory, name, "SKILL.md"), text)
+  }
+  add("commit", `---\nname: commit\ndescription: ${"long ".repeat(60)}\n---\n`)
+  add("plain", "No frontmatter")
+  add("stop", "---\ndescription: x\n---\n")
+  add("notify", "---\ndescription: x\n---\n")
+  add("Bad Name", "---\ndescription: x\n---\n")
+  add("empty")
+  const skills = listSkills(["stop"], directory)
+  assert.deepEqual(skills.map(({ name }) => name), ["commit", "plain"])
+  assert.ok(skillCommands(skills).every(({ description }) => description.length > 0 && description.length <= 100))
 })

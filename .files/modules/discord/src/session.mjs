@@ -40,6 +40,9 @@ export function createSession({ id, host, agents, projects, store }) {
   }
 
   return {
+    get dm() {
+      return dm
+    },
     get conversation() {
       return conversation
     },
