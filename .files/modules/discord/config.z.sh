@@ -23,6 +23,17 @@ discord-notify() {
   discord-node notify "$@"
 }
 
+discord-browser() {
+  local app
+  for app in "Brave Browser" "Google Chrome" "Microsoft Edge" "Chromium"; do
+    [[ -d "/Applications/$app.app" ]] || continue
+    open -na "$app" --args --user-data-dir="$HOME/Library/Application Support/discord-agent/browser" --no-first-run --no-default-browser-check "${1:-http://localhost:3000}"
+    return
+  done
+  echo "No supported browser is installed."
+  return 1
+}
+
 discord-logs() {
   tail -n 50 -f "$HOME/Library/Application Support/discord-agent/server.log"
 }
@@ -35,6 +46,7 @@ if [[ $ZSH_EVAL_CONTEXT == toplevel ]]; then
   exit $?
 fi
 
+bos-append discord browser "Sign in to local pages for Discord screenshots" "discord-browser"
 bos-append discord logs "Follow the Discord bot log" "discord-logs"
 bos-append discord notify "Send a task notification card to Discord" "discord-notify --test"
 bos-append discord start "Run the Discord bot in this terminal" "discord-start"

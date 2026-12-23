@@ -6,6 +6,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js"
 import { z } from "zod"
 import { readAccess } from "./files.mjs"
+import { capturePage } from "./page.mjs"
 
 const IMAGES = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp"])
 const MAX_IMAGE = 9 * 1024 * 1024
@@ -20,7 +21,7 @@ async function readImage(path, cwd) {
   return { attachment: await readFile(file), name: basename(file) }
 }
 
-export async function startMcp({ approvals, directory, log }) {
+export async function startMcp({ approvals, directory, log, capture = capturePage }) {
   const secret = randomBytes(32).toString("hex")
   const expected = Buffer.from(`Bearer ${secret}`)
   const threads = new Map()
@@ -35,6 +36,19 @@ export async function startMcp({ approvals, directory, log }) {
       if (access === "deny") return reply(JSON.stringify({ behavior: "deny", message: "This file does not exist or Git ignores it, so it cannot be read from Discord. Do not try to read it another way." }))
       const allowed = access === "allow" || await approvals.request(thread, tool_name, input)
       return reply(JSON.stringify(allowed ? { behavior: "allow", updatedInput: input } : { behavior: "deny", message: "The user denied this in Discord." }))
+    })
+    server.registerTool("screenshot_page", {
+      description: "Send the user phone and desktop screenshots of a page on this computer, such as http://localhost:3000/settings. The dev server must be running.",
+      inputSchema: { url: z.string() },
+    }, async ({ url }) => {
+      try {
+        const { files, path, redirected } = await capture(url)
+        await thread.send({ content: `\`${path}\``, files, allowedMentions: { parse: [] } })
+        log("page sent")
+        return reply(redirected ? `Sent, but the page redirected to ${path}. If that is a sign-in page, tell the user to run discord-browser in a terminal, sign in there once, quit it and ask again.` : "Sent.")
+      } catch (error) {
+        return reply(error.message, true)
+      }
     })
     server.registerTool("send_image", {
       description: "Post an image file from the project or /tmp in this Discord conversation, such as a screenshot you made.",
