@@ -2,6 +2,10 @@
 
 source "$HOME/.files/modules/agent/links.z.sh"
 
+agent-notify() {
+  "$HOME/.files/modules/agent/agent-notify" "$@"
+}
+
 agent-projects() {
   python3 "$HOME/.files/modules/agent/projects.py" "$@"
 }
@@ -487,6 +491,7 @@ bos-append agent clear "Clear all agent sessions" "agent-clear"
 bos-append agent connect "Connect an MCP server" "agent-connect"
 bos-append agent create "Create agent config" "agent-create"
 bos-append agent diff "Show agent config changes" "agent-diff"
+bos-append agent notify "Send an input request card to Discord" "agent-notify"
 bos-append agent pull "Pull and sync agent changes" "agent-pull"
 bos-append agent projects "List remembered projects" "agent-projects"
 bos-append agent push "Push agent changes" "agent-push"
