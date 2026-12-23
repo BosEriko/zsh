@@ -1,4 +1,5 @@
 import argparse
+import json
 import os
 import re
 import subprocess
@@ -45,7 +46,7 @@ def portable(root):
     return str(root.relative_to(home) if root == home or home in root.parents else root)
 
 
-def registry():
+def indexes():
     for index in sorted(projects.rglob("INDEX.md")):
         if index.resolve() != index:
             continue
@@ -57,8 +58,31 @@ def registry():
                     break
                 key, _, value = line.partition(":")
                 fields[key] = value.strip().strip("\"'")
-        path = fields.get("path", str(index.parent.relative_to(projects)))
-        yield path, fields.get("remote", ""), index.parent
+        yield fields, index.parent
+
+
+def registry():
+    for fields, memory in indexes():
+        yield fields.get("path", str(memory.relative_to(projects))), fields.get("remote", ""), memory
+
+
+def available():
+    found = []
+    entries = list(indexes())
+    for fields, memory in entries:
+        path, identity = fields.get("path"), fields.get("remote", "")
+        directory = home / (path or "")
+        if not path or not directory.is_dir():
+            continue
+        root = repository(directory)
+        if root and not root.samefile(directory):
+            continue
+        if (remote(root) if root else "") != identity:
+            continue
+        if any(other != memory and (item.get("path") == path or (identity and item.get("remote") == identity)) for item, other in entries):
+            continue
+        found.append({"name": str(memory.relative_to(projects)), "path": str(directory.resolve()), "memory": str(memory)})
+    return found
 
 
 def check(directory):
@@ -86,12 +110,14 @@ def check(directory):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="List shared project memory or check a checkout.")
-    parser.add_argument("command", choices=["list", "check"], nargs="?", default="list")
+    parser = argparse.ArgumentParser(description="List shared project memory, check a checkout or list the projects available on this computer.")
+    parser.add_argument("command", choices=["list", "check", "available"], nargs="?", default="list")
     parser.add_argument("directory", type=Path, nargs="?", default=Path.cwd())
     args = parser.parse_args()
     if args.command == "check":
         check(args.directory)
+    elif args.command == "available":
+        print(json.dumps(available()))
     else:
         for path in sorted({entry[0] for entry in registry()}):
             print("~/" if path == "." else Path("~") / path)

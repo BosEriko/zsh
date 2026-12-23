@@ -1,5 +1,8 @@
+import { execFileSync } from "node:child_process"
+import { randomBytes } from "node:crypto"
 import { appendFileSync, chmodSync, readdirSync, rmSync, statSync } from "node:fs"
 import { createConnection, createServer } from "node:net"
+import { hostname } from "node:os"
 import { join } from "node:path"
 import { Client, Events, GatewayIntentBits, Partials } from "discord.js"
 import { claude } from "./agents/claude.mjs"
@@ -9,12 +12,14 @@ import { createApprovals } from "./approvals.mjs"
 import { createBot } from "./bot.mjs"
 import { loadConfig, prepareState, socketPath, stateDir } from "./config.mjs"
 import { startMcp } from "./mcp.mjs"
-import { listProjects, memoryPath } from "./projects.mjs"
+import { createPresence } from "./presence.mjs"
+import { listProjects } from "./projects.mjs"
 import { takeScreenshot } from "./screenshot.mjs"
+import { createSession } from "./session.mjs"
 import { createStore } from "./store.mjs"
 import { createMask } from "./text.mjs"
 
-const EXIT = { missing: 3, rejected: 4, unavailable: 5, running: 7 }
+const EXIT = { missing: 3, rejected: 4, unavailable: 5, running: 7, taken: 8, closed: 9 }
 process.umask(0o077)
 const config = loadConfig()
 if (!config) {
@@ -43,12 +48,17 @@ rmSync(socketPath, { force: true })
 for (const name of readdirSync(stateDir)) if (/^mcp-.*\.json$|\.jpg$/.test(name)) rmSync(join(stateDir, name))
 
 const agents = { claude, codex, opencode }
-const mask = createMask([config.token, process.env.DISCORD_MASK])
+const mask = createMask([config.token])
 const approvals = createApprovals({ mask })
 const mcp = await startMcp({ approvals, directory: stateDir, log })
-const bot = createBot({ config, store: createStore(stateDir), agents, projects: listProjects, memoryPath, approvals, mcp, takeScreenshot, mask, log })
+const id = randomBytes(6).toString("hex")
+const host = hostName()
+const store = createStore(stateDir)
+const presence = createPresence({ id, host, onTaken: () => shutdown(EXIT.taken) })
+const session = createSession({ id, host, agents, projects: listProjects, store })
+const bot = createBot({ config, store, agents, session, presence, projects: listProjects, approvals, mcp, takeScreenshot, mask, log })
 const client = new Client({
-  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent],
+  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.DirectMessages],
   partials: [Partials.Channel],
 })
 
@@ -59,6 +69,14 @@ const control = createServer((socket) => {
 await new Promise((resolve, reject) => control.once("error", reject).listen(socketPath, resolve))
 chmodSync(socketPath, 0o600)
 
+function hostName() {
+  try {
+    return execFileSync("/usr/sbin/scutil", ["--get", "ComputerName"], { encoding: "utf8" }).trim()
+  } catch {
+    return hostname()
+  }
+}
+
 let closing = false
 async function shutdown(code = 0) {
   if (closing) return
@@ -66,6 +84,7 @@ async function shutdown(code = 0) {
   log("stopping")
   setTimeout(() => process.exit(code), 6000).unref()
   await bot.stop()
+  await Promise.race([Promise.all([session.end(), presence.disconnected(code === EXIT.taken)]), new Promise((resolve) => setTimeout(resolve, 1500))])
   mcp.close()
   control.close()
   await client.destroy()
@@ -77,35 +96,58 @@ process.stdin.on("end", () => shutdown()).on("error", () => shutdown()).resume()
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => shutdown())
 process.on("unhandledRejection", () => log("unhandled rejection"))
 
-const string = (name, description, extra = {}) => ({ type: 3, name, description, required: true, ...extra })
 const commands = [
-  {
-    name: "new",
-    description: "Start a task with an agent",
-    options: [
-      string("agent", "Which agent to use", { choices: Object.entries(agents).map(([value, { label }]) => ({ name: label, value })) }),
-      string("project", "Which project to use", { autocomplete: true }),
-      string("prompt", "What the agent should do"),
-    ],
-  },
+  { name: "new", description: "Start a fresh conversation with the same agent and project" },
+  { name: "change", description: "Choose another agent and project" },
   { name: "screenshot", description: "Show the Mac's screen", options: [{ type: 4, name: "display", description: "Display number, starting at 1", min_value: 1, max_value: 8 }] },
-  { name: "stop", description: "Stop the task in this thread" },
-  { name: "status", description: "Show running tasks" },
-]
+  { name: "stop", description: "Stop the running task" },
+  { name: "status", description: "Show what is running" },
+].map((command) => ({ ...command, contexts: [1] }))
+
+const AWAY = 60 * 1000
+let lastReady = Date.now()
+let away = false
+function track() {
+  if (Date.now() - lastReady > AWAY) away = true
+  if (client.isReady()) lastReady = Date.now()
+}
+setInterval(track, 15000).unref()
+async function resumed() {
+  log("reconnected")
+  track()
+  await presence.check()
+  if (!away) return
+  away = false
+  await presence.reconnected()
+}
 
 const guard = (handler) => (event) => handler(event).catch(() => log("handler failed"))
 client.on(Events.MessageCreate, guard(bot.onMessage))
 client.on(Events.InteractionCreate, guard(bot.onInteraction))
 client.on(Events.Error, () => log("connection error"))
 client.on(Events.ShardDisconnect, () => log("disconnected"))
-client.on(Events.ShardResume, () => log("reconnected"))
+client.on(Events.ShardResume, guard(resumed))
 client.once(Events.ClientReady, guard(async () => {
   const channel = await client.channels.fetch(config.channelId).catch(() => null)
   if (!channel?.guild) {
     log("channel not available")
     return shutdown(EXIT.rejected)
   }
-  await channel.guild.commands.set(commands)
+  try {
+    await client.application.commands.set(commands)
+    await channel.guild.commands.set([])
+    await presence.connected(channel)
+  } catch {
+    log("channel setup failed")
+    return shutdown(EXIT.rejected)
+  }
+  try {
+    await session.start(await client.users.createDM(config.userId))
+  } catch {
+    log("direct message failed")
+    return shutdown(EXIT.closed)
+  }
+  client.on(Events.ShardReady, guard(resumed))
   log("ready")
   console.log("ready")
 }))
@@ -114,6 +156,5 @@ try {
   await client.login(config.token)
 } catch (error) {
   log("sign-in failed")
-  const rejected = error.code === "TokenInvalid" || /intents/i.test(error.message)
-  await shutdown(rejected ? EXIT.rejected : EXIT.unavailable)
+  await shutdown(error.code === "TokenInvalid" ? EXIT.rejected : EXIT.unavailable)
 }

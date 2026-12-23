@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process"
 import { createInterface } from "node:readline"
 import { childEnv } from "../config.mjs"
+import { sharedFiles } from "../files.mjs"
 
 export const rules = (memory) => [
   "This conversation runs through Discord. Your final message is posted there, so skip the notify skill.",
@@ -8,6 +9,19 @@ export const rules = (memory) => [
   "Read files with your file tools instead of shell commands where possible.",
   memory ? `The project lookup for the remember skill is already done. Project memory: ${memory}` : "This project has no registered memory.",
 ].join("\n")
+
+const LISTED = 1000
+
+export function readOnlyFiles(cwd, limit) {
+  const files = sharedFiles(cwd)
+  if (files?.length > limit) throw new Error("This project has too many files for this agent. Use Claude Code instead.")
+  return files
+}
+
+export function readOnlyPrompt({ prompt, session, memory, files }) {
+  const list = files && !session ? `\nYou can read only these project files:\n${files.slice(0, LISTED).join("\n")}${files.length > LISTED ? "\n(more files exist)" : ""}` : ""
+  return `${rules(memory)}\nYou have read-only access. Files that Git ignores are blocked, and directories may not be listable.${list}\n\n${prompt}`
+}
 
 export function runAgent(command, args, { cwd, input = "", env = {}, signal, onEvent }) {
   return new Promise((resolve, reject) => {

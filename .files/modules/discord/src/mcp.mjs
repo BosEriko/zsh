@@ -5,6 +5,7 @@ import { basename, extname, join, sep } from "node:path"
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js"
 import { z } from "zod"
+import { readAccess } from "./files.mjs"
 
 const IMAGES = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp"])
 const MAX_IMAGE = 9 * 1024 * 1024
@@ -14,6 +15,7 @@ async function readImage(path, cwd) {
   const file = await realpath(path)
   const roots = await Promise.all([cwd, "/private/tmp"].map((root) => realpath(root)))
   if (!IMAGES.has(extname(file).toLowerCase()) || !roots.some((root) => file.startsWith(root + sep))) throw new Error("Only images in the project or /tmp can be sent.")
+  if (file.startsWith(await realpath(cwd) + sep) && readAccess(cwd, file) !== "allow") throw new Error("Git ignores this image, so it cannot be sent.")
   if ((await stat(file)).size > MAX_IMAGE) throw new Error("The image is larger than 9 MB.")
   return { attachment: await readFile(file), name: basename(file) }
 }
@@ -29,11 +31,13 @@ export async function startMcp({ approvals, directory, log }) {
       description: "Ask the user to approve a tool call. Called by Claude Code itself.",
       inputSchema: { tool_name: z.string(), input: z.record(z.string(), z.unknown()), tool_use_id: z.string().optional() },
     }, async ({ tool_name, input }) => {
-      const allowed = await approvals.request(thread, tool_name, input)
+      const access = tool_name === "Read" ? readAccess(cwd, String(input.file_path)) : "ask"
+      if (access === "deny") return reply(JSON.stringify({ behavior: "deny", message: "This file does not exist or Git ignores it, so it cannot be read from Discord. Do not try to read it another way." }))
+      const allowed = access === "allow" || await approvals.request(thread, tool_name, input)
       return reply(JSON.stringify(allowed ? { behavior: "allow", updatedInput: input } : { behavior: "deny", message: "The user denied this in Discord." }))
     })
     server.registerTool("send_image", {
-      description: "Post an image file from the project or /tmp in this Discord thread, such as a screenshot you made.",
+      description: "Post an image file from the project or /tmp in this Discord conversation, such as a screenshot you made.",
       inputSchema: { path: z.string() },
     }, async ({ path }) => {
       try {

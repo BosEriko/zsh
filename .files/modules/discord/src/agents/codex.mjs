@@ -1,33 +1,34 @@
 import { join } from "node:path"
 import { home, notesDir } from "../config.mjs"
-import { finish, rules, runAgent } from "./run.mjs"
+import { finish, readOnlyFiles, readOnlyPrompt, runAgent } from "./run.mjs"
 
 const inHome = (path) => join(home, path)
 const readable = ["/opt/homebrew", inHome(".codex/AGENTS.md"), inHome(".codex/skills"), inHome(".agents"), inHome(".files/modules/agent"), notesDir]
 const denied = [inHome("env.z.sh"), inHome(".ssh")]
 const entry = (path, access) => `${JSON.stringify(path)}="${access}"`
-const filesystem = `{${[
+const filesystem = (cwd, files) => `{${[
   entry(":minimal", "read"),
   ...readable.map((path) => entry(path, "read")),
   ...denied.map((path) => entry(path, "deny")),
-  `":workspace_roots"={"."="read"}`,
+  ...(files ? files.map((path) => entry(join(cwd, path), "read")) : [`":workspace_roots"={"."="read"}`]),
 ].join(",")}}`
 
-export const codexArgs = [
-  "--ignore-user-config", "--disable", "apps", "--disable", "plugins",
+export const codexArgs = (cwd, files) => [
+  "--ignore-user-config", "--disable", "apps", "--disable", "plugins", "--disable", "view_image",
   "-c", 'approval_policy="never"',
   "-c", 'default_permissions="discord"',
-  "-c", `permissions.discord.filesystem=${filesystem}`,
+  "-c", `permissions.discord.filesystem=${filesystem(cwd, files)}`,
 ]
 
 export const codex = {
   label: "Codex (read-only)",
   async run({ prompt, session, cwd, memory, signal }) {
     const state = { text: "", session, failed: false }
-    const args = ["exec", "--json", "--skip-git-repo-check", ...codexArgs, ...(session ? ["resume", session] : []), "-"]
+    const files = readOnlyFiles(cwd, 5000)
+    const args = ["exec", "--json", "--skip-git-repo-check", ...codexArgs(cwd, files), ...(session ? ["resume", session] : []), "-"]
     const code = await runAgent("codex", args, {
       cwd,
-      input: `${rules(memory)}\nYou have read-only access.\n\n${prompt}`,
+      input: readOnlyPrompt({ prompt, session, memory, files }),
       signal,
       onEvent(event) {
         if (event.type === "thread.started") state.session = event.thread_id

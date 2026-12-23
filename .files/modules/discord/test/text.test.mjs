@@ -21,7 +21,7 @@ test("attaches very long replies and explains empty ones", () => {
 })
 
 test("needs valid settings and keeps them from agents", () => {
-  const env = { DISCORD_BOT_TOKEN: "t", DISCORD_USER_ID: "123456789012345678", DISCORD_CHANNEL_ID: "123456789012345678", DISCORD_MASK: "p", PATH: "/bin" }
+  const env = { DISCORD_BOT_TOKEN: "t", DISCORD_USER_ID: "123456789012345678", DISCORD_CHANNEL_ID: "123456789012345678", PATH: "/bin" }
   assert.ok(loadConfig(env))
   assert.equal(loadConfig({ ...env, DISCORD_USER_ID: "" }), null)
   assert.equal(loadConfig({ ...env, DISCORD_CHANNEL_ID: "abc" }), null)

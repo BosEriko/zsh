@@ -5,7 +5,7 @@ discord-node() {
     local script="$1"
     shift
     source "$HOME/env.z.sh" || exit 3
-    export DISCORD_BOT_TOKEN DISCORD_USER_ID DISCORD_CHANNEL_ID DISCORD_MASK="$PASSWORD"
+    export DISCORD_BOT_TOKEN DISCORD_USER_ID DISCORD_CHANNEL_ID
     export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH"
     exec node "$HOME/.files/modules/discord/src/$script.mjs" "$@"
   )

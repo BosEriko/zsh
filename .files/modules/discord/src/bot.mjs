@@ -1,83 +1,65 @@
 import { replyMessages } from "./text.mjs"
 
 const quiet = { parse: [] }
+const CHOOSE = "Choose an agent and a project first."
 
-export function createBot({ config, store, agents, projects, memoryPath, approvals, mcp, takeScreenshot, mask, log }) {
-  const running = new Map()
-  const queues = new Map()
+export function createBot({ config, store, agents, session, presence, projects, approvals, mcp, takeScreenshot, mask, log }) {
+  let running = null
+  let queue = Promise.resolve()
   let stopping = false
 
-  const permitted = (userId, channel) => userId === config.userId && Boolean(channel)
-    && (channel.id === config.channelId || (channel.isThread?.() && channel.parentId === config.channelId))
-  const send = (channel, body) => channel.send({ ...body, allowedMentions: quiet })
-  const defaultProject = () => projects().find(({ name }) => name === store.lastProject) ?? projects()[0]
+  const send = (dm, body) => dm.send({ ...body, allowedMentions: quiet })
 
-  async function work(thread, prompt) {
-    const saved = store.thread(thread.id)
-    if (!saved || stopping) return
+  async function work(dm, conversation, prompt) {
+    if (stopping) return
+    const { agent } = conversation
     const controller = new AbortController()
-    running.set(thread.id, { controller, agent: saved.agent, project: saved.project })
-    const typing = () => thread.sendTyping().catch(() => {})
+    running = { controller, ...conversation }
+    const typing = () => dm.sendTyping().catch(() => {})
     typing()
     const timer = setInterval(typing, 8000)
+    const remember = (id) => {
+      conversation.session = id
+      if (session.conversation === conversation) store.save(conversation)
+    }
     let bridge
     try {
-      const project = projects().find(({ name }) => name === saved.project)
-      if (!project) throw new Error("This project is no longer available.")
-      if (saved.agent === "claude") bridge = await mcp.open(thread, project.path)
-      log(`start ${saved.agent}`)
-      const result = await agents[saved.agent].run({
+      const project = projects().find(({ name }) => name === conversation.project)
+      if (!project) throw new Error("This project is not available on this Mac. Check its path in Agent/Projects.")
+      if (agent === "claude") bridge = await mcp.open(dm, project.path)
+      log(`start ${agent}`)
+      const result = await agents[agent].run({
         prompt,
-        session: saved.session,
+        session: conversation.session,
         cwd: project.path,
-        memory: memoryPath(project.path),
+        memory: project.memory,
         signal: controller.signal,
         mcpConfig: bridge?.path,
       })
-      store.setThread(thread.id, { session: result.session })
-      for (const message of replyMessages(mask(result.text))) await send(thread, message)
-      log(`done ${saved.agent}`)
+      remember(result.session)
+      for (const message of replyMessages(mask(result.text))) await send(dm, message)
+      log(`done ${agent}`)
     } catch (error) {
-      if (error.session) store.setThread(thread.id, { session: error.session })
-      log(`${controller.signal.aborted ? "stopped" : "failed"} ${saved.agent}`)
+      if (error.session) remember(error.session)
+      log(`${controller.signal.aborted ? "stopped" : "failed"} ${agent}`)
       const [message] = replyMessages(mask(controller.signal.aborted ? "Stopped." : `**Failed.** ${error.message}`))
-      await send(thread, message).catch(() => {})
+      await send(dm, message).catch(() => {})
     } finally {
       clearInterval(timer)
-      await approvals.denyAll(thread.id)
+      await approvals.denyAll(dm.id)
       await bridge?.close()
-      running.delete(thread.id)
+      running = null
     }
   }
 
-  function enqueue(thread, prompt) {
-    const next = (queues.get(thread.id) ?? Promise.resolve()).then(() => work(thread, prompt)).catch(() => log("task error"))
-    queues.set(thread.id, next)
-    next.finally(() => queues.get(thread.id) === next && queues.delete(thread.id))
-    return next
-  }
-
-  async function stopThread(id) {
-    const task = running.get(id)
-    task?.controller.abort()
-    await approvals.denyAll(id)
-    return Boolean(task)
-  }
-
-  const title = (prompt) => mask(prompt).replace(/\s+/g, " ").trim().slice(0, 90) || "New task"
-
   const commands = {
     async new(interaction) {
-      const agent = interaction.options.getString("agent", true)
-      const project = projects().find(({ name }) => name === interaction.options.getString("project", true))
-      const prompt = interaction.options.getString("prompt", true)
-      if (!Object.hasOwn(agents, agent) || !project) return interaction.reply({ content: "Choose an agent and project from the list.", flags: 64 })
-      if (interaction.channel.isThread()) return interaction.reply({ content: "Use this in the main channel.", flags: 64 })
-      await interaction.reply({ content: `**${agents[agent].label}** in **${project.name}**\n${mask(prompt).slice(0, 1500)}`, allowedMentions: quiet })
-      const thread = await (await interaction.fetchReply()).startThread({ name: title(prompt) })
-      store.lastProject = project.name
-      store.setThread(thread.id, { agent, project: project.name })
-      enqueue(thread, prompt)
+      const label = session.fresh()
+      await interaction.reply({ content: label ? `New conversation: ${label}` : CHOOSE })
+    },
+    async change(interaction) {
+      await interaction.reply({ content: "Choose again below." })
+      await session.ask()
     },
     async screenshot(interaction) {
       await interaction.deferReply()
@@ -90,53 +72,50 @@ export function createBot({ config, store, agents, projects, memoryPath, approva
       }
     },
     async stop(interaction) {
-      const stopped = await stopThread(interaction.channel.id)
-      await interaction.reply({ content: stopped ? "Stopping this task." : "Nothing is running in this thread.", flags: 64 })
+      const task = running
+      task?.controller.abort()
+      await approvals.denyAll(interaction.channelId)
+      await interaction.reply({ content: task ? "Stopping this task." : "Nothing is running." })
     },
     async status(interaction) {
-      const lines = [...running].map(([id, task]) => `<#${id}>: ${agents[task.agent].label} in ${task.project}`)
-      await interaction.reply({ content: lines.join("\n") || "Nothing is running.", flags: 64 })
+      await interaction.reply({ content: running ? `Running: ${agents[running.agent].label} in ${running.project}` : "Nothing is running." })
     },
   }
 
   return {
     async onMessage(message) {
-      if (stopping || message.author.bot || message.webhookId || message.system || !permitted(message.author.id, message.channel)) return
+      if (message.author.id === message.client.user.id) {
+        if (message.channelId === config.channelId) presence.notice(message)
+        return
+      }
+      if (stopping || message.guildId || message.author.bot || message.webhookId || message.system || message.author.id !== config.userId) return
       const prompt = message.content.trim()
       if (!prompt) return
-      if (message.channel.isThread()) {
-        if (!store.thread(message.channel.id)) return
-        if (running.has(message.channel.id)) await message.react("⏳").catch(() => {})
-        return enqueue(message.channel, prompt)
-      }
-      const project = defaultProject()
-      if (!project) return send(message.channel, { content: "No project is registered." })
-      const thread = await message.startThread({ name: title(prompt) })
-      store.setThread(thread.id, { agent: "claude", project: project.name })
-      await send(thread, { content: `**${agents.claude.label}** in **${project.name}**` })
-      return enqueue(thread, prompt)
+      const { conversation } = session
+      if (!conversation) return send(message.channel, { content: CHOOSE })
+      if (running) await message.react("⏳").catch(() => {})
+      queue = queue.then(() => work(message.channel, conversation, prompt)).catch(() => log("task error"))
+      return queue
     },
     async onInteraction(interaction) {
-      if (stopping || !permitted(interaction.user.id, interaction.channel)) return
+      if (stopping || interaction.guildId || interaction.user.id !== config.userId) return
+      if (interaction.isStringSelectMenu()) return session.answer(interaction)
       if (interaction.isButton()) {
         const [action, id] = interaction.customId.split(":")
-        if (action !== "allow" && action !== "deny") return
+        if (action !== "allow" && action !== "deny") return session.answer(interaction)
         await interaction.deferUpdate()
-        const settled = await approvals.answer(id, interaction.channel.id, action === "allow")
+        const settled = await approvals.answer(id, interaction.channelId, action === "allow")
         if (!settled) await interaction.message.edit({ components: [] }).catch(() => {})
         return
       }
-      if (interaction.isAutocomplete()) {
-        const typed = interaction.options.getFocused().toLowerCase()
-        return interaction.respond(projects().filter(({ name }) => name.toLowerCase().includes(typed)).slice(0, 25).map(({ name }) => ({ name, value: name })))
-      }
       if (interaction.isChatInputCommand() && Object.hasOwn(commands, interaction.commandName)) return commands[interaction.commandName](interaction)
     },
-    status: () => ({ running: running.size }),
+    status: () => ({ running: running ? 1 : 0 }),
     async stop() {
       stopping = true
-      await Promise.all([...running.keys()].map(stopThread))
-      await Promise.race([Promise.all(queues.values()), new Promise((resolve) => setTimeout(resolve, 4000))])
+      running?.controller.abort()
+      await approvals.denyAll()
+      await Promise.race([queue, new Promise((resolve) => setTimeout(resolve, 4000))])
     },
   }
 }

@@ -20,7 +20,7 @@ async function discord(config, path, body) {
   } catch {
     process.exit(EXIT.unavailable)
   }
-  if (response.ok) return
+  if (response.ok) return response.json()
   process.exit([401, 403, 404].includes(response.status) ? EXIT.rejected : EXIT.unavailable)
 }
 
@@ -52,7 +52,7 @@ if (values.status) {
 } else {
   const message = values.test ? "Discord notifications are working." : positionals.join(" ").trim()
   if (!message) process.exit(EXIT.usage)
-  const mask = createMask([config.token, process.env.DISCORD_MASK])
+  const mask = createMask([config.token])
   const card = buildCard({
     kind,
     test: values.test,
@@ -60,6 +60,7 @@ if (values.status) {
     project: mask(values.test ? "Notes" : (values.project ?? basename(process.cwd()))),
     message: mask(message),
   })
-  await discord(config, `/channels/${config.channelId}/messages`, { embeds: [card], allowed_mentions: { parse: [] } })
+  const dm = await discord(config, "/users/@me/channels", { recipient_id: config.userId })
+  await discord(config, `/channels/${dm.id}/messages`, { embeds: [card], allowed_mentions: { parse: [] } })
 }
 if (values.status || values.test) console.log(JSON.stringify(cardSettings(stateDir)))

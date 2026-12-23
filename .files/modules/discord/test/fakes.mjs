@@ -1,20 +1,22 @@
-export function createThread(id, parentId = "channel") {
+export const client = { user: { id: "bot" } }
+
+export function createChannel(id) {
   const sent = []
   return {
     id,
-    parentId,
     sent,
-    isThread: () => true,
     sendTyping: async () => {},
     async send(body) {
-      const message = { body, edits: [], edit: async (change) => message.edits.push(change) }
+      const message = { id: String(sent.length + 1), author: { id: "bot" }, client, body, edits: [], ...body, edit: async (change) => message.edits.push(change) }
       sent.push(message)
       return message
     },
+    messages: { fetch: async ({ after }) => new Map(sent.filter((message) => Number(message.id) > Number(after)).map((message) => [message.id, message])) },
   }
 }
 
-export const buttons = (thread) => thread.sent.flatMap(({ body }) => body.components?.[0]?.components ?? []).map(({ custom_id }) => custom_id)
+export const ids = (body) => (body.components ?? []).flatMap(({ components }) => components).map(({ custom_id }) => custom_id)
+export const buttons = (channel) => channel.sent.flatMap(({ body }) => ids(body))
 
 export async function until(check, timeout = 2000) {
   const end = Date.now() + timeout
